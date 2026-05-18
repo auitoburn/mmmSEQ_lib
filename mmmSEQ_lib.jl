@@ -1453,6 +1453,7 @@ function routine_HM(cl::Vector{Cluster},glob::Params,n::Int,Go::Int,Check::Int)
 		println("iterate_EM_HM aftersample #clust=", length(cl), " llr=",llr," llbest=",ll_best," ll_hm=",ll_hm)
 	end
 	flush(stdout)
+	println(glob.pos)
 	return cl,ll_hm,nnew
 end
 
@@ -1672,154 +1673,288 @@ function EM_HM!(cl0::Cluster,glob::Params,Check::Int)
 	return final,ll_hm        
 end
 
-function bisect_TI!(cl::Vector{Cluster},glob::Params,n::Int,score::Float64)
+function bisect_TI!(cl::Vector{Cluster},glob::Params,n::Int,score::Float64,CHECK::Int)
+	count=0
 	if(n==1)
 		N=1
+		count=1
 	elseif(n==0)
 		return cl,score
 	else
 		N=div(n,2)
+		if N==1
+			count=1
+		end
 	end
-	count=0;temp=save_clusters(glob,cl)
-	cl,ll_ti,nnew,max=routine_TI(cl,glob,N,0)
-	while(N!=0)
+	check=0
+	temp=save_clusters(glob,cl)
+	cl,ll_ti,nnew=routine_TI(cl,glob,N,CHECK,1)
+	while(count<3)
 		if(N>1)
 			N=div(N,2)
+		else
+			count=count+1
+			println("count=",count)
 		end
-		if(ll_ti>score)
-			if(N==1)
-				count=count+1
-			end
-			if(count>=2)
-				N=0
-			end
+		if(ll_ti>=score)
+			check=0
 			score=ll_ti
 			temp=save_clusters(glob,cl)
-			cl,ll_ti,nnew,max=routine_TI(cl,glob,N,0)
+			if(count<=1)
+				cl,ll_ti,nnew=routine_TI(cl,glob,N,CHECK,1)
+			end
 		else
-			if(N==1)
-				count=count+1
+			check=1
+			if(length(temp.rows)<=length(cl))
+				restore_clusters!(glob,cl,temp)
+			else
+				return cl,ll_ti
 			end
-			if(count>=2)
-				N=0
+			if(count<=1)
+				cl,ll_ti,nnew=routine_TI(cl,glob,N,CHECK,1)
 			end
-			restore_clusters!(glob,cl,temp)
-			cl,ll_ti,nnew,max=routine_TI(cl,glob,N,0)
 		end
+	end
+	if(check==1)
+		ll_ti=score
 	end
 	return cl,ll_ti
 end
 
 
-# routine is used to add clusters.
-function routine_TI(cl::Vector{Cluster},glob::Params,n::Int,MAX::Int)
-	l=min(length(cl),n)
-	L=length(cl);check=0
+
+# routine_HM is used to add arbitrary number of clusters
+function routine_TI(cl::Vector{Cluster},glob::Params,n::Int,Go::Int,Check::Int)
+	println("Cluster length=",length(cl))
 	println("Number of clusters to be added: ", n)
-	for i in 1:l
-		addNewCluster!(cl,glob)	
+	for i in 1:n
+		addNewCluster!(cl,glob,Go)
+		if(Go==0)
+			optimizeClusters_EM_one_shift!(glob,cl)
+			if (any(map(x->x.nrows==0,cl)))
+				clean!(cl,glob)
+			end
+		end
 	end
 	println("Cluster length after addition: ", length(cl))
-	optimizeClusters_EM!(glob,cl)
+	optimizeClusters_EM_shift!(glob,cl)
 	println("EM check")
-	if (any(map(x->x.nrows==0,cl)))                    # empty clusters checked here
+	if (any(map(x->x.nrows==0,cl)))  
 		clean!(cl,glob)
 		println("Empty clusters present")
 		println("Cluster length after cleaning: ", length(cl))
-		MAX=abs(L-length(cl))
-		check=1
 	end
 	nnew=length(cl)
 	println("Final cluster length: ", length(cl))
 	llr = sum([clusterLikelihood(glob,c) for c in cl])
 	id = save_clusters(glob,cl)
 	ll_ti = sampleClusters_TI(glob,cl)
-	restore_clusters!(glob,cl,id)
-	if glob.debug
-		println("iterate_EM_HM aftersample #clust=", length(cl), " llr=",llr," ll_ti=",ll_ti)
+        restore_clusters!(glob,cl,id)
+        if glob.debug
+                println("iterate_EM_HM aftersample #clust=", length(cl), " llr=",llr," ll_ti=",ll_ti)
+        end
+        flush(stdout)
+        return cl,ll_ti,nnew
+end
+
+# fixed_HM is used to add clusters one at a time
+function fixed_TI(cl::Vector{Cluster},glob::Params,n::Int,score::Float64,GO::Int)
+	score_last=score-1.0
+	temp=cl
+	go=1
+	while(score_last<score && go==1)
+		score_last=score
+		temp=save_clusters(glob,cl)
+		cl,score,_=routine_TI(cl,glob,1,1)
 	end
-	flush(stdout)
-	return cl,ll_ti,nnew,check
+	restore_clusters!(glob,cl,temp)
+	return cl,score_last
+end
+
+# 1 and 0 are choices for cluster addition methods
+# 1 is the percentile based method
+function iterate_EM_TI!(cl0::Cluster,glob::Params)
+	clusters,ll_ti=EM_TI!(cl0,glob,1)
+	println(glob.pos)
+	println("Terminating with #clust=",length(clusters),"ll_ti=",ll_ti)
+	return clusters
 end
 
 
-function iterate_EM_TI!(cl0::Cluster,glob::Params)
+function EM_TI!(cl0::Cluster,glob::Params,Check::Int)
 	llr = clusterLikelihood(glob,cl0)
 	ll_ti = llr
 	if glob.debug
-		println("iterate_EM_TI #clust=", 1, " llr=",llr," ll_ti=",ll_ti)
+		println("iterate_EM_HM #clust=", 1, " llr=",llr," ll_ti=",ll_ti)
 	end
 	ll_ti_best = ll_ti
 	ll_ti_last = -10000000000.0
-	ll_ti_prev = -20000000000.0
+	ll_ti_prev = -10000000000.0
+	ll_ti_Prev = -10000000000.0
+	ll_ti_PREV = -10000000000.0
+
 	id_best = save_clusters(glob,[cl0])
 	id_prev = save_clusters(glob,[cl0])
+	id_last = save_clusters(glob,[cl0])
+	id_Last = save_clusters(glob,[cl0])
 	llr_last = llr
-	clusters = [cl0]
-	n=1;check=0;nnew=length(clusters)
-
-	while (ll_ti>=ll_ti_last)
+	clusters = [cl0];
+	n=1;check=0;nnew=length(clusters);length_prev=length(clusters)
+	diff_last=0;diff=0;fact=0.0;go=0;run=1;stop=0
+	pos=glob.pos
+	wlength=glob.wlength
+	flag=0
+	while (go==0||go==1)
 		if glob.debug
-			println("iterate_EM_TI #clust=", length(clusters), " llr=",llr," ll_ti=",ll_ti)
+			println("iterate_EM_HM #clust=", length(clusters), " llr=",llr," ll_ti=",ll_ti)
 		end
+		ll_ti_PREV=ll_ti_Prev
+		ll_ti_Prev=ll_ti_prev
 		ll_ti_prev=ll_ti_last
 		ll_ti_last=ll_ti
+		length_Prev=length_prev
 		length_prev=nnew
-		clusters,ll_ti,nnew,Check=routine_TI(clusters,glob,n,0)
-		if(length_prev==nnew)
+		clusters,ll_ti,nnew=routine_TI(clusters,glob,n,Check,1)
+		stop=0
+		if (length_prev==nnew && go==0)  # restart until at least one non empty cluster is added
+			glob.pos,_ = pick_start(glob,wlength)
+			println("Shuffling motif start positions.")
+			stop=1
+		end
+		if ((n>4 || go==1) && stop==0)  # calculate the rate of change of ll_hm score
+			L2=2^run-2^(run-1)
+			L1=2^(run-1)-2^(run-2)
+			diff_last=(ll_ti_last-ll_ti_prev)/L1;println(diff_last)
+			diff=(ll_ti-ll_ti_last)/L2;println(diff)
+		end
+		if ((diff<=diff_last && 4<n || diff<=diff_last && go==1) && stop==0)  # calculate the percentage of clusters to be added
+			go=1
+			fact=1.0-((diff_last-diff)/diff_last)
+		end
+		if ((length_prev==nnew|| length(clusters)<length(id_best.rows) || length(clusters)<=length(id_best.rows)+2 && ll_ti<=ll_ti_last) && stop==0)  # heuristic stop conditions
 			check=1
-		end
-		if(nnew<length_prev)
-			println("Terminating with #clust=",length(clusters))
-			return clusters
-		end
-		if((ll_ti<=ll_ti_last)||check==1)
-			println("ENTERED")
-			println("length of id_prev=",length(id_prev),"length of id_best=",length(id_best),"length of id_current=",length(clusters))
-			n1=length(id_best)-length(id_prev)
-			n2=length(clusters)-length(id_best)
-			Clusters=deepcopy(clusters);Glob=deepcopy(glob)
-			restore_clusters!(glob,clusters,id_prev);restore_clusters!(Glob,Clusters,id_best)
-			cl1,ll_ti1=bisect_TI!(clusters,glob,n1,ll_ti_prev)
-			cl2,ll_ti2=bisect_TI!(Clusters,Glob,n2,ll_ti_last)
-			println("(id_prev,id_best)=",length(cl1),",",ll_ti1)
-			println("(id_best,id_current)=",length(cl2),",",ll_ti2)
-			if( ll_hm1<ll_hm2 && abs(length(cl1)-length(cl2))<2)
-				println("Terminating with #clust=",length(cl2))
-				return cl2
-			elseif( ll_hm2<=ll_hm1 && abs(length(cl1)-length(cl2))<2)
-				println("Terminating with #clust=",length(cl1))
-				return cl1
+			if ll_ti>ll_ti_last
+				id_best=save_clusters(glob,clusters)
+				ll_ti_last=ll_ti
 			end
-			final,ll_ti=bisect_TI!(cl1,glob,length(cl2)-length(cl1),ll_ti1)
+
+		elseif diff<0.2 && go==1 && stop==0
+			check=2
+		end
+		if( (ll_ti<=ll_ti_last||check==1||check==2) && stop==0)  # extended bisection routine
+			println("ENTERED")
+			# finds highest scoring  models between n, n-1 and n-1, n-2
+			# stop conditions decide branch
+			if(check==1)
+				println("length of id_Last=",length(id_Last.rows),"length of id_last=",length(id_last.rows),"length of id_prev=",length(id_prev.rows),"length of id_best=",length(id_best.rows))
+				n1=length(id_prev.rows)-length(id_last.rows)
+				n2=length(id_best.rows)-length(id_prev.rows)
+				restore_clusters!(glob,clusters,id_prev)
+				cl2,ll_ti2=bisect_TI!(clusters,glob,n2,ll_ti_prev,Check)
+				L2=length(cl2)
+				id=save_clusters(glob,cl2)
+				restore_clusters!(glob,cl2,id_last)
+				println("Starting length=",length(cl2))
+				cl1,ll_ti1=bisect_TI!(cl2,glob,n1,ll_ti_Prev,Check)
+				L1=length(cl1)
+				if(ll_ti_last>ll_ti2)
+					id=id_best
+					L2=length(id_best.rows)
+					ll_ti2=ll_ti_last
+				end
+				if(ll_ti_prev>ll_ti1)
+					L1=length(id_prev.rows)
+					restore_clusters!(glob,cl1,id_prev)
+					ll_ti1=ll_ti_prev
+				end
+
+			else
+				println("length of id_last=",length(id_last.rows),"length of id_prev=",length(id_prev.rows),"length of id_best=",length(id_best.rows),"length of id_current=",length(clusters))	
+				n1=length(id_best.rows)-length(id_prev.rows)
+				n2=length(clusters)-length(id_best.rows)
+				ID=save_clusters(glob,clusters)
+				restore_clusters!(glob,clusters,id_best)
+				cl2,ll_ti2=bisect_HM!(clusters,glob,n2,ll_ti_last,Check)
+				L2=length(cl2)
+				id=save_clusters(glob,cl2)
+				restore_clusters!(glob,cl2,id_prev)
+				println("Starting length=",length(cl2))
+				cl1,ll_ti1=bisect_HM!(cl2,glob,n1,ll_ti_prev,Check)
+				L1=length(cl1)
+				if(ll_ti>ll_ti2)
+					L2=length(ID.rows)
+					id=ID
+					ll_ti2=ll_ti
+				end
+				if(ll_ti_last>ll_ti1)
+					L1=length(id_best.rows)
+					restore_clusters!(glob,cl1,id_best)
+					ll_ti1=ll_ti_last
+				end
+			end
+			println("(id_prev,id_best)=",L1,",",ll_ti1)
+			println("(id_best,id_current)=",L2,",",ll_ti2)
+			Id=save_clusters(glob,cl1)
+			final,ll_ti=bisect_HM!(cl1,glob,L2-L1,ll_ti1,Check)  # bisect betweeen the best models obtained previously
+			#final,ll_hm=fixed_HM(cl1,glob,1,ll_hm1,Check)
 			if(ll_ti1<ll_ti2)
-				Clusters=cl2
+				flag=1
 				score=ll_ti2
 			else
-				Clusters=cl1
 				score=ll_ti1
 			end
 			if(ll_ti<score)
-				println("Terminating with #clust=",length(Clusters))
-				return Clusters
+				if flag==0
+					restore_clusters!(glob,final,Id)
+					temp=final
+				else
+					restore_clusters!(glob,final,id)
+					temp=final
+				end
+
 			else
-				println("Terminating with #clust=",length(final))
-				return final
+				temp=final
+				score=ll_ti
+			end
+			if(check==1)  # bisect between the highest scoring model so far and the earliest available model
+				id=save_clusters(glob,temp)
+				restore_clusters!(glob,temp,id_Last)
+				Final,Score=bisect_TI!(temp,glob,length(id.rows)-length(temp),ll_ti_PREV,Check)
+				#        Final,Score=fixed_HM(temp,glob_final,1,ll_hm_Prev,1)
+			else
+				id=save_clusters(glob,temp)
+				restore_clusters!(glob,temp,id_last)
+				Final,Score=bisect_TI!(temp,glob,length(id.rows)-length(temp),ll_ti_Prev,Check)
+				#	Final,Score=fixed_HM(temp,glob_final,1,ll_hm_Prev,1)
+			end
+			if(score<=Score)
+				println("Terminating with #clust=",length(Final),"ll_ti=",Score)
+				return Final,Score			
+			else
+				println("Terminating with #clust=",length(id.rows),"ll_ti=",score)
+				restore_clusters!(glob,Final,id)
+				return Final,score			
 			end
 
 		else
-			n=length(clusters)
-			if(n<length(id_best))
-				println("Terminating with #clust=",length(clusters))
-				return clusters
+			n=nnew
+			run=run+1
+			# instead of doubling, add a percentage
+			if(go==1)
+				n=floor(Int,fact*n)
 			end
-			Clusters=deepcopy(clusters);Glob=deepcopy(glob)
-			restore_clusters!(Glob,Clusters,id_best)
-			id_prev=save_clusters(Glob,Clusters)
+			# routine to preserve earlier clusters
+			id=save_clusters(glob,clusters)
+			restore_clusters!(glob,clusters,id_last)
+			id_Last=save_clusters(glob,clusters)
+			restore_clusters!(glob,clusters,id_prev)
+			id_last=save_clusters(glob,clusters)
+			id_prev=id_best
+			restore_clusters!(glob,clusters,id)
 			id_best=save_clusters(glob,clusters)
 		end
 	end
-	return final    
+	return final,ll_ti        
 end
 
 
