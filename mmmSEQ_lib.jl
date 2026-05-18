@@ -1757,7 +1757,7 @@ function routine_TI(cl::Vector{Cluster},glob::Params,n::Int,Go::Int,Check::Int)
         return cl,ll_ti,nnew
 end
 
-# fixed_HM is used to add clusters one at a time
+# fixed_TI is used to add clusters one at a time
 function fixed_TI(cl::Vector{Cluster},glob::Params,n::Int,score::Float64,GO::Int)
 	score_last=score-1.0
 	temp=cl
