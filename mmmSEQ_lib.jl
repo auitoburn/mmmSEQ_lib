@@ -1723,7 +1723,7 @@ end
 
 
 
-# routine_HM is used to add arbitrary number of clusters
+# routine_TI is used to add arbitrary number of clusters
 function routine_TI(cl::Vector{Cluster},glob::Params,n::Int,Go::Int,Check::Int)
 	println("Cluster length=",length(cl))
 	println("Number of clusters to be added: ", n)
@@ -1751,7 +1751,7 @@ function routine_TI(cl::Vector{Cluster},glob::Params,n::Int,Go::Int,Check::Int)
 	ll_ti = sampleClusters_TI(glob,cl)
         restore_clusters!(glob,cl,id)
         if glob.debug
-                println("iterate_EM_HM aftersample #clust=", length(cl), " llr=",llr," ll_ti=",ll_ti)
+                println("iterate_EM_TI aftersample #clust=", length(cl), " llr=",llr," ll_ti=",ll_ti)
         end
         flush(stdout)
         return cl,ll_ti,nnew
@@ -1785,7 +1785,7 @@ function EM_TI!(cl0::Cluster,glob::Params,Check::Int)
 	llr = clusterLikelihood(glob,cl0)
 	ll_ti = llr
 	if glob.debug
-		println("iterate_EM_HM #clust=", 1, " llr=",llr," ll_ti=",ll_ti)
+		println("iterate_EM_TI #clust=", 1, " llr=",llr," ll_ti=",ll_ti)
 	end
 	ll_ti_best = ll_ti
 	ll_ti_last = -10000000000.0
@@ -1806,7 +1806,7 @@ function EM_TI!(cl0::Cluster,glob::Params,Check::Int)
 	flag=0
 	while (go==0||go==1)
 		if glob.debug
-			println("iterate_EM_HM #clust=", length(clusters), " llr=",llr," ll_ti=",ll_ti)
+			println("iterate_EM_TI #clust=", length(clusters), " llr=",llr," ll_ti=",ll_ti)
 		end
 		ll_ti_PREV=ll_ti_Prev
 		ll_ti_Prev=ll_ti_prev
