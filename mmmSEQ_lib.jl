@@ -1821,7 +1821,7 @@ function EM_TI!(cl0::Cluster,glob::Params,Check::Int)
 			println("Shuffling motif start positions.")
 			stop=1
 		end
-		if ((n>4 || go==1) && stop==0)  # calculate the rate of change of ll_hm score
+		if ((n>4 || go==1) && stop==0)  # calculate the rate of change of ll_ti score
 			L2=2^run-2^(run-1)
 			L1=2^(run-1)-2^(run-2)
 			diff_last=(ll_ti_last-ll_ti_prev)/L1;println(diff_last)
@@ -1896,7 +1896,7 @@ function EM_TI!(cl0::Cluster,glob::Params,Check::Int)
 			println("(id_best,id_current)=",L2,",",ll_ti2)
 			Id=save_clusters(glob,cl1)
 			final,ll_ti=bisect_HM!(cl1,glob,L2-L1,ll_ti1,Check)  # bisect betweeen the best models obtained previously
-			#final,ll_hm=fixed_HM(cl1,glob,1,ll_hm1,Check)
+			#final,ll_ti=fixed_TI(cl1,glob,1,ll_ti1,Check)
 			if(ll_ti1<ll_ti2)
 				flag=1
 				score=ll_ti2
@@ -1920,12 +1920,12 @@ function EM_TI!(cl0::Cluster,glob::Params,Check::Int)
 				id=save_clusters(glob,temp)
 				restore_clusters!(glob,temp,id_Last)
 				Final,Score=bisect_TI!(temp,glob,length(id.rows)-length(temp),ll_ti_PREV,Check)
-				#        Final,Score=fixed_HM(temp,glob_final,1,ll_hm_Prev,1)
+				#        Final,Score=fixed_TI(temp,glob_final,1,ll_ti_Prev,1)
 			else
 				id=save_clusters(glob,temp)
 				restore_clusters!(glob,temp,id_last)
 				Final,Score=bisect_TI!(temp,glob,length(id.rows)-length(temp),ll_ti_Prev,Check)
-				#	Final,Score=fixed_HM(temp,glob_final,1,ll_hm_Prev,1)
+				#	Final,Score=fixed_TI(temp,glob_final,1,ll_ti_Prev,1)
 			end
 			if(score<=Score)
 				println("Terminating with #clust=",length(Final),"ll_ti=",Score)
